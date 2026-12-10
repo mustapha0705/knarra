@@ -91,7 +91,7 @@ export function StudioPanel(props: StudioPanelProps) {
   const percent = effectiveDuration ? Math.min(100, (currentMs / effectiveDuration) * 100) : 0
   const inPercent = inMs != null && effectiveDuration ? (inMs / effectiveDuration) * 100 : null
   const outPercent = outMs != null && effectiveDuration ? (outMs / effectiveDuration) * 100 : null
-  const hasPlayable = active?.type === 'video' || active?.type === 'audio'
+  const hasPlayable = (active?.type === 'video' || active?.type === 'audio') && active.status !== 'missing'
   const canRange = active?.type === 'video'
   const segmentReady = inMs != null && outMs != null && outMs > inMs
 
@@ -206,7 +206,13 @@ export function StudioPanel(props: StudioPanelProps) {
         <div className={styles.stage}>
           {!active && <div className={styles.stageEmpty}>Your preview will appear here.</div>}
 
-          {active?.type === 'image' && (
+          {active?.status === 'missing' && (
+            <div className={styles.stageEmpty}>
+              {active.name} is not available since the project was reopened. Import the file again to preview it.
+            </div>
+          )}
+
+          {active?.type === 'image' && active.status !== 'missing' && (
             <div
               role="img"
               aria-label={active.name}
@@ -215,7 +221,7 @@ export function StudioPanel(props: StudioPanelProps) {
             />
           )}
 
-          {active?.type === 'video' && (
+          {active?.type === 'video' && active.status !== 'missing' && (
             <video
               key={active.id}
               ref={onAttachMedia}
@@ -228,7 +234,7 @@ export function StudioPanel(props: StudioPanelProps) {
             />
           )}
 
-          {active?.type === 'audio' && (
+          {active?.type === 'audio' && active.status !== 'missing' && (
             <div className={styles.stageWave}>
               {waveBars(active.id, 34).map((value, index) => (
                 <div

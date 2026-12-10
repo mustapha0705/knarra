@@ -1,3 +1,4 @@
+import type { ProjectListItem } from '../projects/api'
 import type { FilterKey, Project, ProjectStatus, SortKey, WorkspaceSettings } from './types'
 
 export const MINUTE = 60_000
@@ -24,15 +25,31 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
   snapping: true,
 }
 
-/** Seed projects, timestamped relative to first load so "edited" labels stay true. */
-export function seedProjects(now = Date.now()): Project[] {
-  return [
-    { id: 'p1', title: 'Episode 1', status: 'draft', editedAt: now - 12 * MINUTE, createdAt: now - 40 * DAY, assets: 5, duration: '03:49', ratio: '16:9', kind: 'collage' },
-    { id: 'p2', title: 'February Dump', status: 'draft', editedAt: now - 1 * DAY, createdAt: now - 9 * DAY, assets: 28, duration: '00:32', ratio: '9:16', kind: 'placeholder' },
-    { id: 'p3', title: 'Graduation Weekend', status: 'ready', editedAt: now - 3 * DAY, createdAt: now - 22 * DAY, assets: 42, duration: '01:08', ratio: '9:16', kind: 'placeholder' },
-    { id: 'p4', title: 'Boardmates Demo', status: 'rendering', progress: 64, editedAt: now - 5 * HOUR, createdAt: now - 3 * DAY, assets: 12, duration: '00:45', ratio: '16:9', kind: 'single' },
-    { id: 'p5', title: 'Summer in Ghana', status: 'draft', editedAt: now - 7 * DAY, createdAt: now - 60 * DAY, assets: 36, duration: '00:58', ratio: '9:16', kind: 'placeholder' },
-  ]
+/** "01:08" for 68 000 ms; hours are folded into minutes ("75:00"). */
+export function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+/**
+ * A backend project as a Dashboard card. Status, ratio, and thumbnail are not
+ * stored yet: every project is a draft until render jobs exist (KNAR-602), and
+ * `vertical-1080p30` is the only render preset, so the ratio is 9:16.
+ */
+export function toCard(project: ProjectListItem): Project {
+  return {
+    id: project.id,
+    title: project.title,
+    status: 'draft',
+    editedAt: Date.parse(project.updatedAt) || Date.now(),
+    createdAt: Date.parse(project.createdAt) || Date.now(),
+    assets: project.assetCount,
+    duration: formatDuration(project.durationMs),
+    ratio: '9:16',
+    kind: 'placeholder',
+  }
 }
 
 /** "Edited 3 days ago" — coarse, human phrasing rather than a timestamp. */
@@ -49,8 +66,4 @@ export function editedAgo(timestamp: number): string {
   if (days < 7) return `Edited ${days} days ago`
   const weeks = Math.round(days / 7)
   return `Edited ${weeks} ${weeks === 1 ? 'week' : 'weeks'} ago`
-}
-
-export function newProjectId(): string {
-  return 'p' + Math.random().toString(36).slice(2, 8)
 }

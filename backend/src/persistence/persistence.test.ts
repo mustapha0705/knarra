@@ -187,6 +187,45 @@ describe.each(drivers)("ProjectRepository on %s", (name, connect) => {
       expect(list[0]).not.toHaveProperty("composition");
     });
 
+    it("lists each project's asset count and timeline length", async () => {
+      await create("proj-a", "A");
+      await repository.save("proj-a", update("proj-a", 1));
+      await repository.create({
+        id: "proj-empty",
+        title: "Empty",
+        schemaVersion: 1,
+        composition: { ...composition("proj-empty"), tracks: [{ id: "v", kind: "visual", clips: [] }] },
+      });
+
+      const list = await repository.list();
+      const byId = Object.fromEntries(list.map((project) => [project.id, project]));
+
+      // The spike Composition's visual clips last 3000 + 5000 ms; its audio does not count.
+      expect(byId["proj-a"]).toMatchObject({ assetCount: assets.length, durationMs: 8000 });
+      expect(byId["proj-empty"]).toMatchObject({ assetCount: 0, durationMs: 0 });
+    });
+
+    it("skips stored durations that are not numbers when listing", async () => {
+      await repository.create({
+        id: "proj-odd",
+        title: "Odd",
+        schemaVersion: 1,
+        composition: {
+          tracks: [
+            { kind: "visual", clips: [{ durationMs: 1500 }, { durationMs: "9999" }, { durationMs: null }, {}] },
+            { kind: "audio", clips: [{ durationMs: 7000 }] },
+          ],
+        },
+      });
+      await repository.create({ id: "proj-no-tracks", title: "No tracks", schemaVersion: 1, composition: {} });
+
+      const list = await repository.list();
+      const byId = Object.fromEntries(list.map((project) => [project.id, project]));
+
+      expect(byId["proj-odd"]!.durationMs).toBe(1500);
+      expect(byId["proj-no-tracks"]!.durationMs).toBe(0);
+    });
+
     it("deletes a project together with its assets and versions", async () => {
       await create();
       await repository.save("proj-1", update("proj-1", 1));

@@ -1,53 +1,50 @@
 import { useEffect, useState } from 'react'
-import { ProjectEditor } from './features/editor/ProjectEditor'
+import { OpenProject } from './features/editor/OpenProject'
 import { WorkspacePage } from './features/workspace/WorkspacePage'
 
-type Route = { view: 'workspace' } | { view: 'editor'; title: string }
+type Route = { view: 'workspace' } | { view: 'editor'; projectId: string }
 
-type HistoryState = { knarraView?: 'workspace' | 'editor'; knarraTitle?: string }
+const PROJECT_HASH = /^#\/projects\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})$/
+
+/** `#/projects/<id>` opens that project, so a reload or a shared link reopens it. */
+function routeFromHash(hash: string): Route {
+  const match = PROJECT_HASH.exec(hash)
+  return match ? { view: 'editor', projectId: match[1] } : { view: 'workspace' }
+}
 
 /**
- * Two screens, one history entry apart. Opening a project pushes a state so
- * the browser Back button returns to the workspace, matching the export.
+ * Two screens, one history entry apart. Opening a project pushes its address
+ * so the browser Back button returns to the workspace and a reload reopens it.
  */
 export default function App() {
-  const [route, setRoute] = useState<Route>({ view: 'workspace' })
+  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
 
   useEffect(() => {
-    const onPopState = (event: PopStateEvent) => {
-      const state = (event.state ?? {}) as HistoryState
-      setRoute(
-        state.knarraView === 'editor'
-          ? { view: 'editor', title: state.knarraTitle ?? 'Untitled project' }
-          : { view: 'workspace' },
-      )
-    }
+    const onPopState = () => setRoute(routeFromHash(window.location.hash))
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
-  const openProject = (title: string) => {
+  const navigate = (next: Route) => {
+    const hash = next.view === 'editor' ? `#/projects/${next.projectId}` : '#/projects'
     try {
-      history.pushState({ knarraView: 'editor', knarraTitle: title } satisfies HistoryState, '', '#/projects/new')
+      history.pushState(null, '', hash)
     } catch {
       // Some embedded contexts block history writes; navigate anyway.
     }
-    setRoute({ view: 'editor', title })
-  }
-
-  const goToProjects = () => {
-    try {
-      history.pushState({ knarraView: 'workspace' } satisfies HistoryState, '', '#/projects')
-    } catch {
-      // As above.
-    }
-    setRoute({ view: 'workspace' })
+    setRoute(next)
   }
 
   if (route.view === 'editor') {
-    // Keyed on the title so switching projects starts the editor clean.
-    return <ProjectEditor key={route.title} projectTitle={route.title} onHome={goToProjects} />
+    // Keyed on the project so switching projects starts the editor clean.
+    return (
+      <OpenProject
+        key={route.projectId}
+        projectId={route.projectId}
+        onHome={() => navigate({ view: 'workspace' })}
+      />
+    )
   }
 
-  return <WorkspacePage onOpenProject={openProject} />
+  return <WorkspacePage onOpenProject={(projectId) => navigate({ view: 'editor', projectId })} />
 }

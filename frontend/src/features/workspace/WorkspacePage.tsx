@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { PlayFrameIcon, PlusIcon, SearchIcon } from '../../components/icons'
 import { useBodySurface, useDismissOnOutsideClick, useEscapeKey } from '../../lib/hooks'
 import { CreateProjectDialog } from './CreateProjectDialog'
@@ -10,11 +10,11 @@ import { SettingsDialog } from './SettingsDialog'
 import { ToastStack } from './ToastStack'
 import { WorkspaceHeader } from './WorkspaceHeader'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
-import { DEFAULT_SETTINGS, newProjectId, seedProjects } from './data'
+import { createProject as createBackendProject, deleteProject, listProjects, renameProject, ProjectApiError } from '../projects/api'
+import { DEFAULT_SETTINGS, toCard } from './data'
 import type { ProjectActionHandlers } from './ProjectActionsMenu'
 import { useToasts } from './useToasts'
 import type {
-  AspectRatio,
   FilterKey,
   InfoDialogKind,
   Project,
@@ -28,8 +28,14 @@ type WorkspacePageProps = {
   productName?: string
   defaultView?: ViewMode
   /** Opens a project in the editor. Owned by the router so the URL can change. */
-  onOpenProject: (title: string) => void
+  onOpenProject: (projectId: string) => void
 }
+
+/** How long Undo is offered after Trash before the project is deleted on the server. */
+const TRASH_UNDO_MS = 6000
+
+const messageOf = (error: unknown, fallback: string) =>
+  error instanceof ProjectApiError ? error.message : fallback
 
 export function WorkspacePage({
   productName = 'Knarra',
@@ -38,7 +44,11 @@ export function WorkspacePage({
 }: WorkspacePageProps) {
   useBodySurface('workspace')
 
-  const [projects, setProjects] = useState<Project[]>(() => seedProjects())
+  const [projects, setProjects] = useState<Project[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  /** Projects in trash whose deletion waits for the Undo window to close. */
+  const pendingDeletes = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<FilterKey>('All')
   const [sort, setSort] = useState<SortKey>('Last edited')
@@ -56,6 +66,38 @@ export function WorkspacePage({
   const [info, setInfo] = useState<InfoDialogKind | null>(null)
 
   const { toasts, toast, undo } = useToasts()
+
+  // The project list comes from the backend (KNAR-402).
+  useEffect(() => {
+    let cancelled = false
+    listProjects().then(
+      (list) => {
+        if (cancelled) return
+        setProjects(list.map(toCard))
+        setLoaded(true)
+      },
+      (error: unknown) => {
+        if (cancelled) return
+        setLoaded(true)
+        toast(messageOf(error, 'Could not load your projects.'))
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [toast])
+
+  // Leaving the page ends the Undo window: delete what is in the trash now.
+  useEffect(() => {
+    const pending = pendingDeletes.current
+    return () => {
+      pending.forEach((timer, id) => {
+        clearTimeout(timer)
+        void deleteProject(id).catch(() => undefined)
+      })
+      pending.clear()
+    }
+  }, [])
 
   const anyPopoverOpen = sortOpen || menuFor !== null || helpOpen || accountOpen
 
@@ -94,20 +136,36 @@ export function WorkspacePage({
   }, [projects, query, filter, sort])
 
   const hasResults = visible.length > 0
-  const noProjects = projects.length === 0
+  const noProjects = loaded && projects.length === 0
 
-  const openProject = (title: string) => {
+  const openProject = (projectId: string) => {
     closePopovers()
     setCreateOpen(false)
-    onOpenProject(title)
+    onOpenProject(projectId)
   }
 
-  const removeProject = (project: Project, message: string) => {
+  /**
+   * Trash hides the project at once and deletes it on the server when the
+   * Undo window closes, so Undo never has to recreate a deleted project.
+   */
+  const trashProject = (project: Project) => {
     const index = projects.findIndex((candidate) => candidate.id === project.id)
     if (index === -1) return
     setProjects((current) => current.filter((candidate) => candidate.id !== project.id))
     setMenuFor(null)
-    toast(message, () => {
+
+    const timer = setTimeout(() => {
+      pendingDeletes.current.delete(project.id)
+      deleteProject(project.id).catch((error: unknown) => {
+        setProjects((current) => (current.some((p) => p.id === project.id) ? current : [project, ...current]))
+        toast(messageOf(error, 'The project could not be deleted.'))
+      })
+    }, TRASH_UNDO_MS)
+    pendingDeletes.current.set(project.id, timer)
+
+    toast('Project moved to trash', () => {
+      clearTimeout(timer)
+      pendingDeletes.current.delete(project.id)
       setProjects((current) => {
         const next = current.slice()
         next.splice(Math.min(index, next.length), 0, project)
@@ -118,45 +176,36 @@ export function WorkspacePage({
   }
 
   const actions: ProjectActionHandlers = {
-    onOpen: (project) => openProject(project.title),
+    onOpen: (project) => openProject(project.id),
     onRename: (project) => {
       setRenameFor(project)
       setMenuFor(null)
     },
-    onDuplicate: (project) => {
-      const copy: Project = {
-        ...project,
-        id: newProjectId(),
-        title: `${project.title} copy`,
-        status: 'draft',
-        progress: undefined,
-        editedAt: Date.now(),
-        createdAt: Date.now(),
-      }
-      setProjects((current) => [copy, ...current])
+    onDuplicate: () => {
       setMenuFor(null)
-      toast('Project duplicated')
+      toast('Duplicating projects isn’t built yet.')
     },
-    onArchive: (project) => removeProject(project, 'Project archived'),
-    onTrash: (project) => removeProject(project, 'Project moved to trash'),
+    onArchive: () => {
+      setMenuFor(null)
+      toast('Archiving isn’t built yet.')
+    },
+    onTrash: trashProject,
   }
 
-  const createProject = (name: string, ratio: AspectRatio) => {
-    const project: Project = {
-      id: newProjectId(),
-      title: name,
-      status: 'draft',
-      editedAt: Date.now(),
-      createdAt: Date.now(),
-      assets: 0,
-      duration: '00:00',
-      ratio,
-      kind: 'placeholder',
+  // The dialog's aspect ratio is not stored yet: the only render preset is
+  // vertical 9:16 (vertical-1080p30).
+  const createProject = async (name: string) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const created = await createBackendProject(name)
+      setCreateOpen(false)
+      openProject(created.id)
+    } catch (error) {
+      toast(messageOf(error, 'The project could not be created.'))
+    } finally {
+      setBusy(false)
     }
-    setProjects((current) => [project, ...current])
-    setCreateOpen(false)
-    toast('Project created')
-    openProject(name)
   }
 
   const confirmInfo = (kind: InfoDialogKind) => {
@@ -328,13 +377,20 @@ export function WorkspacePage({
           onCancel={() => setRenameFor(null)}
           onSave={(name) => {
             const id = renameFor.id
-            setProjects((current) =>
-              current.map((project) =>
-                project.id === id ? { ...project, title: name, editedAt: Date.now() } : project,
-              ),
-            )
             setRenameFor(null)
-            toast('Project renamed')
+            renameProject(id, name).then(
+              (saved) => {
+                setProjects((current) =>
+                  current.map((project) =>
+                    project.id === id
+                      ? { ...project, title: saved.title, editedAt: Date.parse(saved.updatedAt) || Date.now() }
+                      : project,
+                  ),
+                )
+                toast('Project renamed')
+              },
+              (error: unknown) => toast(messageOf(error, 'The project could not be renamed.')),
+            )
           }}
         />
       )}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+import type { SavedProject } from '../projects/api'
 import { MinusIcon, PlusIcon } from '../../components/icons'
 import { useBodySurface, useEventCallback } from '../../lib/hooks'
 import { Canvas } from './Canvas'
@@ -27,6 +28,8 @@ import {
   parseEditCommand,
   validateEditPlan,
 } from './planner'
+import { fromSavedProject, missingTimelineMedia, referenceCounters } from './persistence'
+import { useAutosave } from './useAutosave'
 import { useProjectHistory } from './useProjectHistory'
 import type {
   Asset,
@@ -44,7 +47,8 @@ import type {
 import styles from './Editor.module.css'
 
 type ProjectEditorProps = {
-  projectTitle: string
+  /** The project as the backend returned it when it was opened. */
+  saved: SavedProject
   onHome: () => void
 }
 
@@ -57,24 +61,11 @@ const SUGGESTIONS = [
   'Make @V1 play at 2× speed.',
 ]
 
-function emptyProject(title: string): EditorProject {
-  return {
-    id: uid('proj'),
-    title,
-    instructions: '',
-    assets: [],
-    folders: [],
-    canvasNodes: [],
-    timelineClips: [],
-    segments: [],
-    commands: [],
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-  }
-}
-
-export function ProjectEditor({ projectTitle, onHome }: ProjectEditorProps) {
+export function ProjectEditor({ saved, onHome }: ProjectEditorProps) {
   useBodySurface('editor')
+
+  const [opened] = useState(() => fromSavedProject(saved))
+  const [openedCounters] = useState(() => referenceCounters(opened))
 
   const {
     project,
@@ -84,7 +75,7 @@ export function ProjectEditor({ projectTitle, onHome }: ProjectEditorProps) {
     patch,
     undo,
     redo,
-  } = useProjectHistory(() => emptyProject(projectTitle))
+  } = useProjectHistory(() => opened)
 
   const [mode, setMode] = useState<EditorMode>('canvas')
   const [selection, setSelection] = useState<string[]>([])
@@ -99,7 +90,6 @@ export function ProjectEditor({ projectTitle, onHome }: ProjectEditorProps) {
   const [toasts, setToasts] = useState<EditorToast[]>([])
   const [assetQuery, setAssetQuery] = useState('')
   const [timelineZoom, setTimelineZoom] = useState(42)
-  const [saveState, setSaveState] = useState('Saved')
   const [exporting, setExporting] = useState(false)
   const exportingRef = useRef(false)
 
@@ -122,16 +112,9 @@ export function ProjectEditor({ projectTitle, onHome }: ProjectEditorProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dirInputRef = useRef<HTMLInputElement>(null)
   const mediaRef = useRef<HTMLMediaElement | null>(null)
-  const counters = useRef<Record<RefKind, number>>({
-    image: 0,
-    video: 0,
-    audio: 0,
-    reference: 0,
-    folder: 0,
-    other: 0,
-  })
+  // Continues @V1, @I1, ... numbering from the reopened project.
+  const counters = useRef<Record<RefKind, number>>(openedCounters)
   const objectUrls = useRef<string[]>([])
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const active = project.assets.find((asset) => asset.id === activeAssetId) ?? null
 
@@ -150,29 +133,34 @@ export function ProjectEditor({ projectTitle, onHome }: ProjectEditorProps) {
     }
   }, [])
 
-  useEffect(() => () => {
-    if (saveTimer.current) clearTimeout(saveTimer.current)
-  }, [])
+  const commit = commitToHistory
 
-  /**
-   * Every committed edit flips the toolbar indicator to "Saving…" and settles
-   * back to "Saved". Undo and redo deliberately don't — they replay history
-   * rather than producing a new save.
-   */
-  const commit = useCallback(
-    (mutate: (current: EditorProject) => EditorProject) => {
-      commitToHistory(mutate)
-      setSaveState('Saving…')
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      saveTimer.current = setTimeout(() => setSaveState('Saved'), 550)
-    },
-    [commitToHistory],
-  )
-
-  const toast = (text: string, tone: EditorToast['tone'] = 'info') => {
+  const toast = useCallback((text: string, tone: EditorToast['tone'] = 'info') => {
     const id = uid('toast')
     setToasts((current) => [...current, { id, text, tone }])
-    setTimeout(() => setToasts((current) => current.filter((entry) => entry.id !== id)), 4200)
+    // Warnings stay longer: they usually ask the user to do something.
+    setTimeout(() => setToasts((current) => current.filter((entry) => entry.id !== id)), tone === 'warn' ? 8000 : 4200)
+  }, [])
+
+  /* ---------- saving (KNAR-402) ---------- */
+
+  const warn = useCallback((message: string) => toast(message, 'warn'), [toast])
+
+  const { status: saveStatus, label: saveState, flush } = useAutosave({
+    projectId: saved.id,
+    project,
+    initialRevision: saved.revision,
+    onError: warn,
+  })
+
+  /** Saves what is pending before leaving; stays if that save failed, so nothing is lost. */
+  const goHome = async () => {
+    const ok = await flush()
+    if (ok || saveStatus === 'stale') {
+      onHome()
+      return
+    }
+    toast('Your latest changes are not saved yet. Check the Knarra server, then try again.', 'warn')
   }
 
   /* ---------- export ---------- */
@@ -188,6 +176,13 @@ export function ProjectEditor({ projectTitle, onHome }: ProjectEditorProps) {
     setExporting(true)
 
     try {
+      const missing = missingTimelineMedia(project)
+      if (missing.length > 0) {
+        const names = missing.map((asset) => asset.name).join(', ')
+        throw new ExportError(
+          `The timeline uses media that is not available since the project was reopened: ${names}. Import the files again and put them on the timeline.`,
+        )
+      }
       const blob = await exportProject(project)
       const fileName = exportFileName(project.title)
       const url = URL.createObjectURL(blob)
@@ -848,7 +843,7 @@ export function ProjectEditor({ projectTitle, onHome }: ProjectEditorProps) {
         onTogglePlay={togglePlay}
         exporting={exporting}
         onExport={handleExport}
-        onHome={onHome}
+        onHome={() => void goHome()}
         {...addSourcesHandlers}
       />
 

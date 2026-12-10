@@ -1,6 +1,6 @@
 # Current State
 
-Last verified: 2026-12-09 at commit `2a152fe` plus the KNAR-303 changes (branch `feat/media-ingestion`). Backends for M1 to M5 are implemented; KNAR-302, KNAR-401, KNAR-501, and KNAR-303 are done after manual verification. Next task: KNAR-402.
+Last verified: 2026-12-10 at commit `f992baa` plus the KNAR-402 changes (branch `feat/project-save-reopen`). Backends for M1 to M5 are implemented; KNAR-302, KNAR-303, KNAR-401, KNAR-402, and KNAR-501 are done after manual verification. Next task: KNAR-502.
 
 This document records what genuinely exists. Update it whenever a task changes what is implemented, stubbed, or absent.
 
@@ -45,23 +45,24 @@ This document records what genuinely exists. Update it whenever a task changes w
 | Render compiler | `compileRenderPlan(composition, assets, preset)`: pure function from a valid Composition to FFmpeg inputs, filtergraph, and output arguments; limited-range `yuv420p`; clip audio mixed with background audio (ADR 0009). Not called by the server yet | `backend/src/render/compiler/{compile,types,index}.ts`, `compile.test.ts` |
 | FFmpeg executor and probe | `executeRenderPlan` runs a plan with progress, cancellation, and partial-output cleanup; `probeMedia` reads validated media properties with ffprobe; `runProcess` is the only place a process is spawned. Used by the export API | `backend/src/media/*.ts`, `render.integration.test.ts` |
 | Project-driven Export | The Export button maps the timeline with `toComposition`, uploads the used media for the length of one export, and downloads the MP4 the backend renders from the validated Composition. Synchronous; one render at a time. Browser test passed (Mustapha, 2026-12-09) | `backend/src/api/exports.ts`, `frontend/src/features/editor/{composition,exportProject}.ts`, `ProjectEditor.tsx` |
-| Project persistence backend | PostgreSQL schema and migrations; create, save, reopen, delete; numeric-revision stale-write protection; immutable versions; `/api/projects`. Tested on an embedded PostgreSQL and on the local PostgreSQL server (2026-12-09); migrations applied to the `knarra` database. Not yet used by the frontend (KNAR-402) | `backend/src/persistence/*`, `backend/src/projects/service.ts`, `backend/src/api/projects.ts` |
+| Project persistence backend | PostgreSQL schema and migrations; create, save, reopen, delete; numeric-revision stale-write protection; immutable versions; `/api/projects`. Tested on an embedded PostgreSQL and on the local PostgreSQL server (2026-12-09); migrations applied to the `knarra` database. The project list also returns asset count and timeline duration (KNAR-402) | `backend/src/persistence/*`, `backend/src/projects/service.ts`, `backend/src/api/projects.ts` |
+| Project save and reopen (frontend) | The Dashboard lists, creates, renames, and deletes backend projects; the editor autosaves the Composition and editor state with revision-checked saves, stops on a 409, and reopens from `#/projects/<id>`. Saved state holds no `blob:`/`data:` URLs; reopened imported media shows as missing. Browser test passed (Mustapha, 2026-12-10) | `frontend/src/features/projects/api.ts`, `frontend/src/features/editor/{persistence.ts,useAutosave.ts,OpenProject.tsx}`, `frontend/src/App.tsx`, `WorkspacePage.tsx` |
 | Asset ingestion backend | Uploads stored as read-only originals under ID-built paths; metadata from ffprobe; thumbnails and proxies with tracked state; `/api/projects/:id/assets`. Upload, derivatives, and deletion checked against the real database with `curl` (2026-12-09). Not yet used by the frontend (KNAR-502) or by Export (KNAR-602) | `backend/src/storage/localStorage.ts`, `backend/src/assets/service.ts`, `backend/src/media/derive.ts`, `backend/src/api/assets.ts` |
 
 ## Stubbed or Mocked
 
 - **Edit operations:** 14 op kinds are declared, but `applyEditPlan` implements only 7: `insertClip`, `insertImage`, `addAudio`, `setSpeed`, `setVolume`, `setImageDuration`, and `removeClip` (removes every clip of the asset). The local planner only ever emits the first four. `moveClip`, `trimClip`, `splitClip`, `setBrightness`, `setContrast`, `setSaturation`, `addTransition` validate but do nothing (`planner.ts:262-328`).
 - **`executeEditPlan`:** `console.info` returning `{status:'not-connected'}` (`planner.ts:334-337`).
-- **Save indicator:** 550 ms timer; nothing is persisted (`ProjectEditor.tsx:161-169`).
-- **Workspace:** seeded fake projects and statuses (`frontend/src/features/workspace/data.ts`); workspace settings never reach the editor.
+- **Media after reopening:** imported files are still only `blob:` URLs, so after a reload they show as missing and must be imported again; re-importing makes a new asset rather than reconnecting (until KNAR-502).
+- **Workspace:** every project shows as a 9:16 draft with a placeholder thumbnail (status and ratio are not stored; `vertical-1080p30` is the only preset); Duplicate and Archive say they are not built yet; the create dialog's ratio and the workspace settings (including autosave) never reach the backend or the editor.
 - **Export is synchronous and temporary in two ways:** the browser re-uploads the used media on every export (until KNAR-502), and the request stays open for the whole render with no progress or cancel control (until KNAR-602). The `/api` proxy in `frontend/vite.config.ts` is dev-only.
 - **Other:** "Analyze style", Markdown/Link/Sandbox sources, feedback, sign-out are toasts; waveforms are fake; `CanvasNode.scale/rotation/groupId`, `TimelineClip.effects`, `EditorProject.instructions` are unused.
 
 ## Absent
 
 - Render jobs, progress reporting to the client, and a cancel control (M6).
-- Tests: no automated browser tests. The backend has 445 unit tests (database tests use an embedded PostgreSQL; with `TEST_DATABASE_URL` exported, the 33 persistence tests also run against a real server, which the tests do not pick up from `.env`) and 73 integration tests (real FFmpeg, real HTTP, generated fixtures). The frontend has 20 unit tests for the Composition adapter.
-- Runtime validation in product code: the kernel schemas exist, but no request, saved project, or edit passes through them yet.
+- Tests: no automated browser tests. The backend has 447 unit tests (database tests use an embedded PostgreSQL; with `TEST_DATABASE_URL` exported, the 33 persistence tests also run against a real server, which the tests do not pick up from `.env`) and 73 integration tests (real FFmpeg, real HTTP, generated fixtures). The frontend has 45 unit tests (Composition adapter, save/reopen mapping, project API client); the autosave hook has none.
+- Runtime validation of editor edits: exports (KNAR-302) and project saves (KNAR-401, KNAR-402) are validated by the backend, but editor edits do not pass through `EditOperation`s yet (M7).
 - Backend TypeScript source (toolchain only so far), `@types/node`, backend linting, CI, pre-commit hooks, Prettier, `.editorconfig`.
 - Configuration beyond `DATABASE_URL` (the port is hardcoded `3001`), structured logging.
 - Python media intelligence: no code yet (planned for M9, ADR 0007). Python 3.14.2 is installed on the development machine.
@@ -80,7 +81,8 @@ This document records what genuinely exists. Update it whenever a task changes w
 | `npm test` (frontend, 2026-11-17) | Pass, 20 tests |
 | `npm run build` (frontend, 2026-11-17) | Pass |
 | `npm run typecheck` (backend, 2026-12-09) | Pass, 0 errors |
-| `npm run test:all` (backend, 2026-12-09, KNAR-303) | Pass, 445 unit and 73 integration tests |
+| `npm run test:all` (backend, 2026-12-10, KNAR-402) | Pass, 447 unit and 73 integration tests |
+| Frontend type-check, lint, `npm test`, `npm run build` (2026-12-10, KNAR-402) | Pass; 45 tests |
 | `npm test -- persistence` with `TEST_DATABASE_URL` (backend, 2026-12-09) | Pass, 67 tests (34 embedded, 33 on the PostgreSQL server) |
 
 ## Known Defects

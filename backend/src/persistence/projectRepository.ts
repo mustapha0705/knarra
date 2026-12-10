@@ -18,6 +18,14 @@ export interface ProjectSummary {
   updatedAt: string;
 }
 
+/** A project as the project list shows it: the summary plus two figures for its card. */
+export interface ProjectListItem extends ProjectSummary {
+  /** Assets recorded for the project, uploaded or browser-reported. */
+  assetCount: number;
+  /** Length of the timeline: the sum of the visual track's clip durations, in ms. */
+  durationMs: number;
+}
+
 export interface ProjectRecord extends ProjectSummary {
   schemaVersion: number;
   /** Stored Composition JSON. Callers parse it with parseComposition. */
@@ -166,11 +174,32 @@ export class ProjectRepository {
     return this.toRecord(rows[0]!, []);
   }
 
-  async list(): Promise<ProjectSummary[]> {
-    const { rows } = await this.database.query<ProjectRow>(
-      "SELECT id, title, revision, created_at, updated_at FROM projects ORDER BY updated_at DESC, id",
+  /**
+   * Lists projects, most recently updated first. The timeline length is read
+   * from the stored Composition in SQL (lax JSON path: anything that is not a
+   * number is skipped), so the list never loads whole compositions.
+   */
+  async list(): Promise<ProjectListItem[]> {
+    const { rows } = await this.database.query<
+      Pick<ProjectRow, "id" | "title" | "revision" | "created_at" | "updated_at"> & {
+        asset_count: number;
+        duration_ms: number;
+      }
+    >(
+      `SELECT p.id, p.title, p.revision, p.created_at, p.updated_at,
+              (SELECT count(*) FROM assets a WHERE a.project_id = p.id)::int AS asset_count,
+              COALESCE(
+                (SELECT sum((value #>> '{}')::numeric)
+                   FROM jsonb_path_query(
+                     p.composition,
+                     'lax $.tracks[*] ? (@.kind == "visual").clips[*].durationMs ? (@.type() == "number")'
+                   ) AS value),
+                0
+              )::int AS duration_ms
+         FROM projects p
+        ORDER BY p.updated_at DESC, p.id`,
     );
-    return rows.map(toSummary);
+    return rows.map((row) => ({ ...toSummary(row), assetCount: row.asset_count, durationMs: row.duration_ms }));
   }
 
   async get(id: string): Promise<ProjectRecord | null> {
