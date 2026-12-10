@@ -23,7 +23,7 @@ Statuses: `ready | in-progress | blocked | review | done | planned`.
 | KNAR-302 | done | M3 | Project-driven synchronous Export integration (frontend checkpoint) | KNAR-201, KNAR-301 |
 | KNAR-303 | done | M3 | Remove the demo render endpoint | KNAR-302 |
 | KNAR-401 | done | M4 | Project persistence and versions | M1 |
-| KNAR-402 | planned | M4 | Project save and reopen integration (frontend checkpoint) | KNAR-401, KNAR-302 |
+| KNAR-402 | done | M4 | Project save and reopen integration (frontend checkpoint) | KNAR-401, KNAR-302 |
 | KNAR-501 | done | M5 | Asset ingestion and proxies | KNAR-301, KNAR-401 |
 | KNAR-502 | planned | M5 | Asset ingestion and proxy integration (frontend checkpoint) | KNAR-501, KNAR-402 |
 | KNAR-601 | planned | M6 | Asynchronous render jobs | KNAR-301, KNAR-401 |
@@ -511,6 +511,38 @@ Branch `feat/project-persistence`, stacked on `feat/render-compiler`. Code lives
   - Manual verification (2026-12-09): Mustapha created the `knarra` database, set `DATABASE_URL` and `TEST_DATABASE_URL` in `backend/.env`, and ran `npm run migrate`, which reported `Applied: 0001_initial.sql, 0002_asset_ingestion.sql`. He reported that it passes.
   - Real-server test run (2026-12-09, by the agent, with `TEST_DATABASE_URL` exported from `backend/.env`; the tests do not read `.env` themselves, so a plain `npm test -- persistence` runs only the embedded engine): the first run had 66 of 67 tests passing. "Rolls a failed migration back completely" failed on the server because tables `a` and `b` from the previous test were still there. The rollback itself worked (`half_done` was gone). The shared `RESET` dropped only the schema's own tables, and the embedded engine hid this by starting every test with a fresh database.
   - Fix (test only, `backend/src/persistence/persistence.test.ts`): `RESET` also drops the scratch tables `a`, `b`, `half_done`, and `future`; each migration test now closes its own `pg` pool (`afterEach`), where before only the last pool was closed. Result: 67 tests passed (34 embedded, 33 on the PostgreSQL server); `npm run typecheck` exit 0; `npm run test:all` 442 unit and 73 integration tests passed.
+
+### KNAR-402 — Project save and reopen integration
+
+- Status: done
+- Milestone: M4 (frontend integration checkpoint)
+- Depends on: KNAR-401, KNAR-302
+- Owner/session: lead
+- Branch: `feat/project-save-reopen`, stacked on `feat/media-ingestion`.
+- Intended files: `backend/src/persistence/{projectRepository.ts,persistence.test.ts}`, `backend/src/projects/service.ts`, `backend/src/api/projects.test.ts`; `frontend/src/App.tsx`, `frontend/src/features/projects/{api.ts,api.test.ts}` (new), `frontend/src/features/editor/{persistence.ts,persistence.test.ts,ProjectEditor.tsx,OpenProject.tsx,useAutosave.ts,types.ts,CanvasNode.tsx,StudioPanel.tsx,Editor.module.css}`, `frontend/src/features/workspace/{WorkspacePage.tsx,data.ts}`
+- Goal: the Dashboard and Editor stop relying on in-memory project data. Projects are created, listed, renamed, and deleted on the backend; the editor saves the current project and its Composition and reopens a saved project.
+- Non-goals: uploading media or reconnecting media after reopening (KNAR-502); render jobs (KNAR-602); a control for creating versions (versions appear with KNAR-602, where render jobs bind to them); duplicate and archive on the backend; per-project aspect ratio (only the `vertical-1080p30` preset exists); routing every editor mutation through `EditOperation`s (M7).
+- Decisions by Mustapha (2026-12-09): reopened media appear as offline placeholders, without relinking; the project list API is extended with asset count and timeline duration; Rename and Trash use the backend, Trash deletes only after the Undo toast expires, and Duplicate and Archive say they are not available yet; no version control in the UI.
+- Acceptance criteria:
+  - Creating a project on the Dashboard creates a backend record and opens it in the editor; the Dashboard lists backend projects (no seeded projects), with real title, dates, asset count, and duration.
+  - The editor autosaves the Composition (from `toComposition`) and the editor state (canvas, folders, segments, timeline, commands) shortly after each change, including undo and redo; the save indicator shows the real result.
+  - Every save names the revision it was based on. A 409 stops autosave and tells the user to reload; nothing is overwritten silently.
+  - Opening a saved project, including by reloading `#/projects/<id>`, restores the canvas, folders, timeline, segments, and title. Media whose browser URL no longer exists is shown as missing, and Export names the missing media instead of failing obscurely.
+  - The saved editor state contains no `blob:` or `data:` URLs; untrusted saved state is checked structurally when it is read back, and invalid entries are dropped.
+  - Rename and Trash change the backend; Undo after Trash keeps the project.
+  - Without a database, the Dashboard and editor show the backend's explanation instead of failing silently.
+- Required tests: repository and API tests for the list fields (embedded and real PostgreSQL); frontend unit tests for the API client and the save/reopen mapping; frontend type-check, lint, tests, and build; backend type-check and all tests; Mustapha's manual browser test.
+- Verification commands: `cd backend && npm run typecheck && npm run test:all`; `cd frontend && npx tsc -p tsconfig.app.json --noEmit && npx tsc -p tsconfig.node.json --noEmit && npm run lint && npm test && npm run build`
+- Learning checkpoint: explain why the editor state is saved separately from the Composition, and what the revision number protects when two tabs edit one project.
+- Completion evidence (2026-12-10, branch `feat/project-save-reopen`, against base `f992baa`):
+  - Backend: `GET /api/projects` items also carry `assetCount` (asset rows of the project) and `durationMs` (sum of the visual track's clip durations, read in SQL with a lax JSON path that skips non-numbers, so the list never loads whole compositions). New type `ProjectListItem`; `ProjectSummary` and the other routes are unchanged. Two new repository tests (spike Composition lists 8000 ms and the asset count; an empty timeline lists 0; non-number durations and a composition without tracks are skipped) pass on the embedded engine and on the PostgreSQL server; the API gate test checks the new fields.
+  - Frontend, new modules: `features/projects/api.ts` (list, create, open, save, rename, delete; safe error messages; 409 reported as stale with `currentRevision`); `editor/persistence.ts` (`toSaveRequest`, `toEditorState`, `fromSavedProject`, `referenceCounters`, `missingTimelineMedia`); `editor/useAutosave.ts` (1.2 s debounce, one save at a time, stops for good on 409, saves pending work when the editor closes, warns before the tab closes with unsaved changes); `editor/OpenProject.tsx` (loads the project before mounting the editor; loading and error states).
+  - Frontend, changed: `App.tsx` routes by `#/projects/<id>` (reload reopens); the Dashboard lists backend projects (seeded projects removed), creates on the backend, renames through a save based on the revision just read, deletes on Trash after the 6 s Undo window (or at once when the page closes), and says Duplicate and Archive are not built yet; the editor's save label shows real save results; missing media shows "Missing" on the canvas, a message in the preview, and a named list on Export. `AssetStatus` gains `missing`.
+  - Tests: frontend 45 (20 existing, 14 save/reopen mapping, 11 API client and Dashboard cards): no `blob:`/`data:` URL is saved or restored; bundled media survives; a reopened project saves the same Composition and is unchanged by a second save and reopen; malformed entries and everything referring to them are dropped; an unknown editor-state version opens empty; reference numbering continues after reopening; uploaded (verified) assets are not sent back on rename.
+  - Checks: backend `npm run typecheck` exit 0, `npm run test:all` 447 unit and 73 integration tests passed; persistence and project tests with `TEST_DATABASE_URL`: 108 passed. Frontend: both `tsc` projects exit 0, `npm run lint` 0 problems, `npm test` 45 passed, `npm run build` succeeded.
+  - Smoke test by the agent through the Vite dev proxy against the real database: create, save, a repeated save from the old revision refused with 409 and `currentRevision: 2`, the list showing `assetCount: 1, durationMs: 2500`, delete 204.
+  - Manual browser test (2026-12-10): Mustapha ran the 12-step checklist (create and open; import and autosave; reload restores title, canvas, timeline and shows media as missing; Export names missing media; undo and redo save; a second tab's change makes the first tab stop with "Not saved"; Dashboard card figures; rename; Duplicate and Archive messages; Trash with Undo and real deletion; backend stopped) and reported that it passes.
+  - Remaining risks: the autosave hook has no unit test (a React test renderer would be a new dependency; the manual test covers it); closing the tab within 6 s of Trash leaves the project; re-imported media becomes a new asset rather than reconnecting (KNAR-502); videos are saved with `hasAudio: true` because the browser cannot tell; the create dialog's aspect ratio and the workspace autosave setting are not stored.
 
 ---
 

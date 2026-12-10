@@ -11,6 +11,7 @@ import {
   type Issue,
 } from "../domain/composition/index.js";
 import type {
+  ProjectListItem,
   ProjectRecord,
   ProjectRepository,
   ProjectSummary,
@@ -106,7 +107,7 @@ export class ProjectService {
     return this.view(record);
   }
 
-  list(): Promise<ProjectSummary[]> {
+  list(): Promise<ProjectListItem[]> {
     return this.projects.list();
   }
 

@@ -49,7 +49,9 @@ export function CanvasNode({
     : asset
       ? asset.status === 'processing'
         ? 'Processing'
-        : asset.durationMs
+        : asset.status === 'missing'
+          ? 'Missing'
+          : asset.durationMs
           ? fmtTime(asset.durationMs)
           : fmtSize(asset.size)
       : ''

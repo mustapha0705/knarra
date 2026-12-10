@@ -121,7 +121,7 @@ describe("M4 gate: save, reopen, modify, version, stale protection", () => {
     // Listed.
     const list = await call("GET");
     expect(list.body.projects).toEqual([
-      expect.objectContaining({ id: created.id, title: "Lagos trip v2", revision: 3 }),
+      expect.objectContaining({ id: created.id, title: "Lagos trip v2", revision: 3, assetCount: expect.any(Number), durationMs: expect.any(Number) }),
     ]);
     expect(list.body.projects[0]).not.toHaveProperty("composition");
   });

@@ -1,6 +1,7 @@
 export type AssetType = 'image' | 'video' | 'audio' | 'other'
 export type AssetRole = 'source' | 'reference'
-export type AssetStatus = 'processing' | 'ready' | 'error'
+/** `missing`: a reopened asset whose media did not survive the tab (until KNAR-502 uploads it). */
+export type AssetStatus = 'processing' | 'ready' | 'error' | 'missing'
 
 /** Reference-id prefixes: assets are addressed as @V1, @I2, @A1 in commands. */
 export type RefKind = AssetType | 'reference' | 'folder'

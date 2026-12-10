@@ -2041,3 +2041,36 @@
   opacity: 0;
   pointer-events: none;
 }
+
+/* Shown while a saved project loads, or when it cannot be opened (KNAR-402). */
+.openState {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--ed-muted);
+}
+
+.openState p {
+  margin: 0;
+  max-width: 460px;
+}
+
+.openStateButton {
+  border: 1px solid var(--ed-border);
+  border-radius: 8px;
+  background: var(--ed-panel);
+  color: var(--ed-ink);
+  padding: 8px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.openStateButton:hover {
+  background: var(--ed-hover);
+}

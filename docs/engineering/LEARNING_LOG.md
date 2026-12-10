@@ -392,3 +392,28 @@ At the end of each milestone, explain the data flow on paper or in your own word
 
 6. **What did I personally inspect, change, or test?**
    On 2026-12-09 I ran the manual checklist for this task and reported that it passed.
+
+---
+
+## KNAR-402 — Project save and reopen integration (2026-12-10)
+
+1. **What problem does this layer solve?**
+   Until now the Dashboard showed made-up projects and the editor forgot everything when the tab closed. Now projects live in PostgreSQL: the Dashboard lists, creates, renames, and deletes real projects, and the editor saves while I work and reopens where I left off.
+
+2. **What inputs and outputs cross its boundary?**
+   Out from the editor: one save request with the revision it was based on, the title, the Composition (what will be rendered, from `toComposition`), the editor state (canvas, folders, segments, timeline lanes, command history), and an asset catalog with metadata only. In: the saved project with its new revision. Media bytes never cross this boundary yet; `blob:` and `data:` URLs are stripped before saving.
+
+3. **What invariant does it protect?**
+   Canvas state stays separate from the render Composition, and no edit silently overwrites another. Every save names the revision it started from; if the project moved on, the backend refuses with 409 and autosave stops instead of retrying over someone else's work.
+
+4. **What failure case did the test expose?**
+   Saved editor state is untrusted: it was written by a browser and can be old, edited, or broken. The tests corrupt one asset and check that it is dropped together with the canvas node, timeline clip, and segment that pointed at it, so the editor never meets a dangling ID. They also check that a reopened project, saved again, produces the same Composition, so reopening never quietly changes the video.
+
+5. **How would I diagnose it without Claude?**
+   - Browser DevTools, Network tab: each autosave is a `PUT /api/projects/<id>`; a 409 body carries `currentRevision`.
+   - `SELECT id, title, revision, updated_at FROM projects;` shows whether saves land and the revision climbs.
+   - `SELECT editor_state->'assets' FROM projects WHERE id = '...';` should contain no `blob:` or `data:` URLs.
+   - `npm test` in `frontend/` runs the save/reopen mapping tests without a server.
+
+6. **What did I personally inspect, change, or test?**
+   On 2026-12-10 I ran the 12-step manual browser checklist for this task and reported that it passed.
