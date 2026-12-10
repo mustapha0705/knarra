@@ -21,6 +21,7 @@ Statuses: `ready | in-progress | blocked | review | done | planned`.
 | KNAR-201 | done | M2 | Deterministic render compiler | M1 |
 | KNAR-301 | done | M3 | FFmpeg executor and media probe | KNAR-201 |
 | KNAR-302 | done | M3 | Project-driven synchronous Export integration (frontend checkpoint) | KNAR-201, KNAR-301 |
+| KNAR-303 | done | M3 | Remove the demo render endpoint | KNAR-302 |
 | KNAR-401 | done | M4 | Project persistence and versions | M1 |
 | KNAR-402 | planned | M4 | Project save and reopen integration (frontend checkpoint) | KNAR-401, KNAR-302 |
 | KNAR-501 | done | M5 | Asset ingestion and proxies | KNAR-301, KNAR-401 |
@@ -433,6 +434,35 @@ Continues on branch `feat/render-compiler`. Code lives in `backend/src/media/`.
   - Manual browser test (2026-12-09): performed by Mustapha, who reported that it passes. Checklist used: (1) restart `npm run dev` in `backend/` and start the frontend; (2) import an image, a video, and an audio file; (3) add each to the timeline; (4) click Export and confirm an MP4 named after the project downloads and plays in the timeline order with the music; (5) drag a clip to reorder, export again, and confirm the order changed; (6) with an empty timeline, click Export and confirm the toast asks for a clip; (7) stop the backend, click Export, and confirm the failure toast.
   - Status changed to `done` on 2026-12-09 after Mustapha's confirmation, at commit `6460e2e`, which includes the post-review render fixes. Backend checks rerun on 2026-12-09: `npm run typecheck` exit 0; `npm test` 15 files, 442 tests passed; `npm run test:integration` 3 files, 73 tests passed.
   - Follow-up, not in this task: `/api/demo-render` and `ffmpeg-practice/render.js` are still in place and unused by the frontend; removing them needs its own approved task.
+
+
+### KNAR-303 — Remove the demo render endpoint
+
+- Status: done
+- Milestone: M3 (cleanup)
+- Depends on: KNAR-302
+- Owner/session: lead
+- Intended files: `backend/src/server.js`, `backend/src/server.test.ts` (new), `docs/engineering/{TASKS.md,CURRENT_STATE.md,LEARNING_LOG.md}`
+- Goal: the server no longer exposes the unused spike render or loads the spike code. Since KNAR-302 the editor's Export uses the project-driven pipeline, and `/api/demo-render` was a CPU-heavy route that any web page could trigger (open CORS, Known Defect 5).
+- Non-goals: removing or changing anything in `backend/ffmpeg-practice/` (the scripts stay as the standalone, reproducible spike from KNAR-001 and the example in ADR 0002; the media must never be modified); CORS and the listen address (M6, KNAR-601); any frontend change.
+- Approved by Mustapha on 2026-12-09.
+- Acceptance criteria:
+  - `POST /api/demo-render` answers 404 with a JSON body.
+  - `server.js` imports nothing from `ffmpeg-practice`.
+  - The spike still works on its own.
+  - The backend type-check and all tests pass.
+- Required tests: a static test of `server.js` (it starts listening when imported, so it cannot be loaded in a test); a smoke test against a running server.
+- Verification commands: `cd backend && npm run typecheck && npm run test:all`; with the server running, `curl -i -X POST http://localhost:3001/api/demo-render`.
+- Learning checkpoint: explain why an unused route is still a risk, and why the test reads the server's source instead of importing it.
+- Completion evidence (2026-12-09, branch `feat/media-ingestion`, against base `2a152fe`):
+  - `server.js`: the `/api/demo-render` route, its `rendering` flag, and the `renderMinimalDemo` import are removed; a final `app.use(jsonNotFound)` (the existing handler from `api/errors.ts`) answers every unmatched request with 404 and `{"error":"Not found."}` instead of Express's HTML page.
+  - `server.test.ts` (3 tests): `server.js` imports nothing from `ffmpeg-practice`; it no longer defines the demo route or names `renderMinimalDemo`; `jsonNotFound` is mounted after every route and before `listen`. Run against the previous `server.js`, all three fail; against the new one, all three pass.
+  - `npm run typecheck`: exit 0. `npm test`: 16 files, 445 tests passed. `npm run test:integration`: 3 files, 73 tests passed.
+  - Smoke test by the agent against a running server connected to the real database: `POST` and `GET /api/demo-render` and `GET /nope` answer 404 with a JSON body; `GET /` and `GET /api/projects` answer 200.
+  - Spike standalone: `import("./ffmpeg-practice/render.js")` loads and exports `renderMinimalDemo` without rendering. The agent did not run `verify.js`, because it rewrites `ffmpeg-practice/knarra-demo.mp4`; that file's timestamp was unchanged.
+  - Frontend checks omitted: no frontend file changed, and the frontend no longer called this route (since KNAR-302).
+  - Manual test (2026-12-09): Mustapha ran the checklist (start the dev server; `curl -i -X POST http://localhost:3001/api/demo-render` answers 404 with JSON; Export from the editor still downloads a playable MP4; optionally `node verify.js` in `ffmpeg-practice/`) and reported that it passes.
+  - Still open: open CORS and the all-interface bind (Known Defect 5) remain until KNAR-601; `/api/exports` is still a CPU-heavy route any page can call.
 
 ---
 

@@ -368,3 +368,27 @@ At the end of each milestone, explain the data flow on paper or in your own word
 
 6. **What did I personally inspect, change, or test?**
    I could not run the `curl` upload myself, so on 2026-12-09 I asked Claude to do it against my database. Claude uploaded a video under the hostile name `../../evil name.mp4`. The name stayed display text, the hash matched, the thumbnail and proxy were generated, there was no route for the original, and deleting the project emptied `storage/`. I confirmed the task as done on that evidence.
+
+---
+
+## KNAR-303 — Remove the demo render endpoint (2026-12-09)
+
+1. **What problem does this layer solve?**
+   It removes a route nobody used. After KNAR-302 the editor exported through the real pipeline, but the server still offered `/api/demo-render`, which rendered the spike media and loaded the spike code every time the server started.
+
+2. **What inputs and outputs cross its boundary?**
+   Before: any `POST` to `/api/demo-render` started a full FFmpeg render and returned a fixed MP4. After: the same request, like any request that matches no route, gets a 404 with `{"error":"Not found."}`. The server's import list no longer reaches into `ffmpeg-practice/`.
+
+3. **What invariant does it protect?**
+   The server exposes only routes that serve the product, and every answer is JSON. An unused route is still attack surface: with open CORS, any web page I visited could make my machine run a render.
+
+4. **What failure case did the test expose?**
+   The new tests were run against the old `server.js` first, and all three failed: it imported the spike, defined the route, and had no JSON fallback. That proved the tests can catch the problem before they were trusted to show it is fixed. They read the source rather than importing `server.js`, because importing it would start a server on port 3001.
+
+5. **How would I diagnose it without Claude?**
+   - `curl -i -X POST http://localhost:3001/api/demo-render` should show `404` and a JSON body.
+   - `grep -n "ffmpeg-practice" backend/src/server.js` should print nothing.
+   - `npm test -- server` runs the three checks.
+
+6. **What did I personally inspect, change, or test?**
+   On 2026-12-09 I ran the manual checklist for this task and reported that it passed.

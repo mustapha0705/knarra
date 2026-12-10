@@ -1,6 +1,6 @@
 # Current State
 
-Last verified: 2026-12-09 at commit `6460e2e` (branch `feat/media-ingestion`). Backends for M1 to M5 are implemented; KNAR-302, KNAR-401, and KNAR-501 are done after manual verification. Next task: KNAR-402.
+Last verified: 2026-12-09 at commit `2a152fe` plus the KNAR-303 changes (branch `feat/media-ingestion`). Backends for M1 to M5 are implemented; KNAR-302, KNAR-401, KNAR-501, and KNAR-303 are done after manual verification. Next task: KNAR-402.
 
 This document records what genuinely exists. Update it whenever a task changes what is implemented, stubbed, or absent.
 
@@ -34,8 +34,8 @@ This document records what genuinely exists. Update it whenever a task changes w
 | Segments | In/Out markers on video preview create `Segment`s (`V1-S1`) | `ProjectEditor.tsx:632-640` |
 | Local planner | Deterministic regex parser: `@` mentions, mm:ss ranges, speed, music intent | `frontend/src/features/editor/planner.ts:84-161` |
 | Review-before-apply | Plan validated, shown in `PlanCard`, applied only without errors | `PlanCard.tsx`, `ProjectEditor.tsx:717-778` |
-| Demo render endpoint (no longer called by the frontend) | `POST /api/demo-render`; global `rendering` flag (409 if busy); `res.download` of fixed MP4 | `backend/src/server.js:20-49` |
-| FFmpeg spike | `spawn('ffmpeg', args)` with argument array, no shell; trim/setpts, scale/pad 1080x1920, setsar, fps=30, format=yuv420p, concat, atrim/afade, AAC 192k, `+faststart` | `backend/ffmpeg-practice/render.js` (tracked; spike media is gitignored) |
+| JSON not-found responses | Any request no route matches answers 404 with `{"error":"Not found."}`; the spike route `/api/demo-render` was removed (KNAR-303) | `backend/src/server.js`, `backend/src/server.test.ts` |
+| FFmpeg spike (standalone; the server no longer loads it) | `spawn('ffmpeg', args)` with argument array, no shell; trim/setpts, scale/pad 1080x1920, setsar, fps=30, format=yuv420p, concat, atrim/afade, AAC 192k, `+faststart` | `backend/ffmpeg-practice/render.js` (tracked; spike media is gitignored) |
 | Spike verification | ffprobe checks duration ±0.1 s and 1080x1920 | `backend/ffmpeg-practice/verify.js` (tracked) |
 | Composition v1 structural schemas | Strict Zod schemas for `AssetRef`, clips, tracks, `Composition` (`schemaVersion: 1`), `RenderPreset`; kernel ID format; `vertical-1080p30` preset; types via `z.infer`. | `backend/src/domain/composition/{schema,types,presets,index}.ts`, `schema.test.ts` |
 | Composition semantic validation | `validateComposition(composition, assets)` returns every issue with a stable `code`, `path`, and `message`: unique IDs, asset existence and kind, source ranges, speed, video duration, image duration, volume, audio overlap, non-empty visual track, fades | `backend/src/domain/composition/{validate,issues}.ts`, `validate.test.ts` |
@@ -60,7 +60,7 @@ This document records what genuinely exists. Update it whenever a task changes w
 ## Absent
 
 - Render jobs, progress reporting to the client, and a cancel control (M6).
-- Tests: no automated browser tests. The backend has 442 unit tests (database tests use an embedded PostgreSQL; with `TEST_DATABASE_URL` exported, the 33 persistence tests also run against a real server, which the tests do not pick up from `.env`) and 73 integration tests (real FFmpeg, real HTTP, generated fixtures). The frontend has 20 unit tests for the Composition adapter.
+- Tests: no automated browser tests. The backend has 445 unit tests (database tests use an embedded PostgreSQL; with `TEST_DATABASE_URL` exported, the 33 persistence tests also run against a real server, which the tests do not pick up from `.env`) and 73 integration tests (real FFmpeg, real HTTP, generated fixtures). The frontend has 20 unit tests for the Composition adapter.
 - Runtime validation in product code: the kernel schemas exist, but no request, saved project, or edit passes through them yet.
 - Backend TypeScript source (toolchain only so far), `@types/node`, backend linting, CI, pre-commit hooks, Prettier, `.editorconfig`.
 - Configuration beyond `DATABASE_URL` (the port is hardcoded `3001`), structured logging.
@@ -80,16 +80,16 @@ This document records what genuinely exists. Update it whenever a task changes w
 | `npm test` (frontend, 2026-11-17) | Pass, 20 tests |
 | `npm run build` (frontend, 2026-11-17) | Pass |
 | `npm run typecheck` (backend, 2026-12-09) | Pass, 0 errors |
-| `npm run test:all` (backend, 2026-12-09) | Pass, 442 unit and 73 integration tests |
+| `npm run test:all` (backend, 2026-12-09, KNAR-303) | Pass, 445 unit and 73 integration tests |
 | `npm test -- persistence` with `TEST_DATABASE_URL` (backend, 2026-12-09) | Pass, 67 tests (34 embedded, 33 on the PostgreSQL server) |
 
 ## Known Defects
 
-1. ~~**Fresh clone cannot start the backend.**~~ Resolved by KNAR-001: spike scripts and notes are tracked and only spike media is ignored. A fresh clone starts; without the (untracked) demo media, `POST /api/demo-render` returns a clean 500.
+1. ~~**Fresh clone cannot start the backend.**~~ Resolved by KNAR-001: spike scripts and notes are tracked and only spike media is ignored. A fresh clone starts; without the (untracked) demo media, `POST /api/demo-render` returned a clean 500. That route was removed by KNAR-303.
 2. ~~**Frontend export wiring is uncommitted.**~~ Resolved: committed in `35d97be`.
 3. **Output is tagged full range.** `knarra-demo.mp4` probes as `yuvj420p`, `color_range=pc`, despite `-pix_fmt yuv420p`. The source `vid.mp4` is full-range `yuvj420p`. `verify.js` checks neither pixel format nor range. (M2/M3)
 4. **Spike drops the video clip's own audio** (`concat ... a=0`); no `aresample`/channel normalization; libx264 defaults (no `-crf`/`-preset`). (M2 decision)
-5. **Open CORS and all-interface bind.** `cors()` with no options; `app.listen(PORT)` without host. Any page can trigger a CPU-heavy render. Acceptable only for local development. (M6, KNAR-601)
+5. **Open CORS and all-interface bind.** `cors()` with no options; `app.listen(PORT)` without host. Any page can trigger a CPU-heavy render through `/api/exports` (the spike route `/api/demo-render` was removed by KNAR-303). Acceptable only for local development. (M6, KNAR-601)
 7. **Open review findings for the export API and renderer** (medium/low, from the review of `11092ad`; not yet fixed):
    - Export sessions are swept only when a new export starts, are not capped in number or total size, and are orphaned on restart (nothing empties the temp root at startup). Until KNAR-602.
    - If a file is locked when an export directory is removed (Windows), the directory is never retried, and a 422 can become a 500.

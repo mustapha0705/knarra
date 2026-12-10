@@ -2,10 +2,10 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 const PORT = 3001;
-import { renderMinimalDemo } from "../ffmpeg-practice/render.js";
 import { createExportsRouter } from "./api/exports.js";
 import { createAssetsRouter } from "./api/assets.js";
 import { createProjectsRouter } from "./api/projects.js";
+import { jsonNotFound } from "./api/errors.js";
 import { AssetService } from "./assets/service.js";
 import { AssetRepository } from "./persistence/assetRepository.js";
 import { LocalStorage } from "./storage/localStorage.js";
@@ -70,38 +70,9 @@ app.get("/", (req, res) => {
     .json({ msg: "API working", timestamp: new Date().toISOString() });
 });
 
-// Every render writes the same output file, so only one may run (and be
-// streamed back) at a time.
-let rendering = false;
-
-app.post("/api/demo-render", async (req, res) => {
-  if (rendering) {
-    res.status(409).json({ error: "A render is already in progress" });
-    return;
-  }
-
-  rendering = true;
-
-  let outputPath;
-  try {
-    outputPath = await renderMinimalDemo();
-  } catch (error) {
-    rendering = false;
-    console.error(error);
-    res.status(500).json({ error: "The demo render failed" });
-    return;
-  }
-
-  res.download(outputPath, "knarra-demo.mp4", (error) => {
-    rendering = false;
-    if (!error) return;
-
-    console.error(error);
-    if (!res.headersSent) {
-      res.status(500).json({ error: "Could not send the rendered file" });
-    }
-  });
-});
+// Anything no route matched, including the removed spike route
+// /api/demo-render (KNAR-303), answers 404 as JSON rather than an HTML page.
+app.use(jsonNotFound);
 
 app.listen(PORT, () => {
   console.log(`Knarra backend running on http://localhost:${PORT}`);
