@@ -317,7 +317,7 @@ At the end of each milestone, explain the data flow on paper or in your own word
    - Look in the system temp folder under `knarra-exports`: it should be empty when no export is running.
 
 6. **What did I personally inspect, change, or test?**
-   Nothing yet. This task was implemented overnight under my delegation; my browser test is still to do, so the task is in review.
+   On 2026-12-09 I ran the manual browser test checklist from the task entry and reported that it passed. Before that, the task was implemented overnight under my delegation.
 
 ---
 
@@ -342,7 +342,7 @@ At the end of each milestone, explain the data flow on paper or in your own word
    - `npm test -- persistence` runs the repository tests with no server needed.
 
 6. **What did I personally inspect, change, or test?**
-   Nothing yet. This task was implemented overnight under my delegation. I still need to connect it to my PostgreSQL server, so it is in review.
+   On 2026-12-09 I set up the `knarra` database, copied `backend/.env.example` to `backend/.env`, ran `npm run migrate` (it applied `0001` and `0002`), and ran `npm test -- persistence`. That run used only the embedded engine, because the tests do not read `.env`. Claude then ran the suite with `TEST_DATABASE_URL` exported. One test failed on the real server because tables left by the previous test were not cleaned up; the embedded engine had hidden this. Claude fixed the test cleanup, and all 67 tests passed. Lesson: a test environment that is too clean can hide a problem.
 
 ---
 
@@ -367,4 +367,28 @@ At the end of each milestone, explain the data flow on paper or in your own word
    - A derivative with `status = 'failed'` has a short `error_code`; the full FFmpeg output is in the backend's terminal.
 
 6. **What did I personally inspect, change, or test?**
-   Nothing yet. This task was implemented overnight under my delegation and is in review.
+   I could not run the `curl` upload myself, so on 2026-12-09 I asked Claude to do it against my database. Claude uploaded a video under the hostile name `../../evil name.mp4`. The name stayed display text, the hash matched, the thumbnail and proxy were generated, there was no route for the original, and deleting the project emptied `storage/`. I confirmed the task as done on that evidence.
+
+---
+
+## KNAR-303 — Remove the demo render endpoint (2026-12-09)
+
+1. **What problem does this layer solve?**
+   It removes a route nobody used. After KNAR-302 the editor exported through the real pipeline, but the server still offered `/api/demo-render`, which rendered the spike media and loaded the spike code every time the server started.
+
+2. **What inputs and outputs cross its boundary?**
+   Before: any `POST` to `/api/demo-render` started a full FFmpeg render and returned a fixed MP4. After: the same request, like any request that matches no route, gets a 404 with `{"error":"Not found."}`. The server's import list no longer reaches into `ffmpeg-practice/`.
+
+3. **What invariant does it protect?**
+   The server exposes only routes that serve the product, and every answer is JSON. An unused route is still attack surface: with open CORS, any web page I visited could make my machine run a render.
+
+4. **What failure case did the test expose?**
+   The new tests were run against the old `server.js` first, and all three failed: it imported the spike, defined the route, and had no JSON fallback. That proved the tests can catch the problem before they were trusted to show it is fixed. They read the source rather than importing `server.js`, because importing it would start a server on port 3001.
+
+5. **How would I diagnose it without Claude?**
+   - `curl -i -X POST http://localhost:3001/api/demo-render` should show `404` and a JSON body.
+   - `grep -n "ffmpeg-practice" backend/src/server.js` should print nothing.
+   - `npm test -- server` runs the three checks.
+
+6. **What did I personally inspect, change, or test?**
+   On 2026-12-09 I ran the manual checklist for this task and reported that it passed.
