@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import spikeAssetsJson from "../domain/composition/__fixtures__/spike.assets.json" with { type: "json" };
 import spikeCompositionJson from "../domain/composition/__fixtures__/spike.composition.json" with { type: "json" };
 import { createPgDatabase, errorCode, type Database } from "./db.js";
@@ -14,8 +14,11 @@ const realUrl = process.env.TEST_DATABASE_URL;
 const drivers: [string, () => Promise<Database>][] = [["embedded PostgreSQL", createTestDatabase]];
 if (realUrl) drivers.push(["PostgreSQL server", async () => createPgDatabase(realUrl)]);
 
+// Includes the scratch tables the migration tests create (a, b, half_done,
+// future): on a real server they would otherwise survive into the next test.
 const RESET = `
   DROP TABLE IF EXISTS asset_derivatives, render_jobs, project_versions, assets, projects, schema_migrations CASCADE;
+  DROP TABLE IF EXISTS a, b, half_done, future CASCADE;
   DROP FUNCTION IF EXISTS forbid_project_version_update() CASCADE;
 `;
 
@@ -44,7 +47,7 @@ describe.each(drivers)("migrations on %s", (_name, connect) => {
     database = await connect();
     await database.exec(RESET);
   });
-  afterAll(async () => {
+  afterEach(async () => {
     await database?.close();
   });
 

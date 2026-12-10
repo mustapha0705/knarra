@@ -1,6 +1,6 @@
 # Current State
 
-Last verified: 2026-11-17 at commit `9498d18` plus the KNAR-501 changes (backends for M1 to M5 implemented; KNAR-302, KNAR-401, and KNAR-501 are in review; branch `feat/media-ingestion`).
+Last verified: 2026-12-09 at commit `6460e2e` (branch `feat/media-ingestion`). Backends for M1 to M5 are implemented; KNAR-302, KNAR-401, and KNAR-501 are done after manual verification. Next task: KNAR-402.
 
 This document records what genuinely exists. Update it whenever a task changes what is implemented, stubbed, or absent.
 
@@ -44,9 +44,9 @@ This document records what genuinely exists. Update it whenever a task changes w
 | Versioned Composition parsing | `parseComposition(unknown)`: checks `schemaVersion`, runs registered migrations to the current version, then the strict parse. The production migration registry is empty (version 1 is the only version) | `backend/src/domain/composition/{parse,migrations}.ts`, `parse.test.ts` |
 | Render compiler | `compileRenderPlan(composition, assets, preset)`: pure function from a valid Composition to FFmpeg inputs, filtergraph, and output arguments; limited-range `yuv420p`; clip audio mixed with background audio (ADR 0009). Not called by the server yet | `backend/src/render/compiler/{compile,types,index}.ts`, `compile.test.ts` |
 | FFmpeg executor and probe | `executeRenderPlan` runs a plan with progress, cancellation, and partial-output cleanup; `probeMedia` reads validated media properties with ffprobe; `runProcess` is the only place a process is spawned. Used by the export API | `backend/src/media/*.ts`, `render.integration.test.ts` |
-| Project-driven Export (in review) | The Export button maps the timeline with `toComposition`, uploads the used media for the length of one export, and downloads the MP4 the backend renders from the validated Composition. Synchronous; one render at a time. Automated tests pass; not yet tested in a browser | `backend/src/api/exports.ts`, `frontend/src/features/editor/{composition,exportProject}.ts`, `ProjectEditor.tsx` |
-| Project persistence backend (in review) | PostgreSQL schema and migrations; create, save, reopen, delete; numeric-revision stale-write protection; immutable versions; `/api/projects`. Tested on an embedded PostgreSQL only; not yet connected to a real server, and not yet used by the frontend (KNAR-402) | `backend/src/persistence/*`, `backend/src/projects/service.ts`, `backend/src/api/projects.ts` |
-| Asset ingestion backend (in review) | Uploads stored as read-only originals under ID-built paths; metadata from ffprobe; thumbnails and proxies with tracked state; `/api/projects/:id/assets`. Not yet used by the frontend (KNAR-502) or by Export (KNAR-602) | `backend/src/storage/localStorage.ts`, `backend/src/assets/service.ts`, `backend/src/media/derive.ts`, `backend/src/api/assets.ts` |
+| Project-driven Export | The Export button maps the timeline with `toComposition`, uploads the used media for the length of one export, and downloads the MP4 the backend renders from the validated Composition. Synchronous; one render at a time. Browser test passed (Mustapha, 2026-12-09) | `backend/src/api/exports.ts`, `frontend/src/features/editor/{composition,exportProject}.ts`, `ProjectEditor.tsx` |
+| Project persistence backend | PostgreSQL schema and migrations; create, save, reopen, delete; numeric-revision stale-write protection; immutable versions; `/api/projects`. Tested on an embedded PostgreSQL and on the local PostgreSQL server (2026-12-09); migrations applied to the `knarra` database. Not yet used by the frontend (KNAR-402) | `backend/src/persistence/*`, `backend/src/projects/service.ts`, `backend/src/api/projects.ts` |
+| Asset ingestion backend | Uploads stored as read-only originals under ID-built paths; metadata from ffprobe; thumbnails and proxies with tracked state; `/api/projects/:id/assets`. Upload, derivatives, and deletion checked against the real database with `curl` (2026-12-09). Not yet used by the frontend (KNAR-502) or by Export (KNAR-602) | `backend/src/storage/localStorage.ts`, `backend/src/assets/service.ts`, `backend/src/media/derive.ts`, `backend/src/api/assets.ts` |
 
 ## Stubbed or Mocked
 
@@ -59,9 +59,8 @@ This document records what genuinely exists. Update it whenever a task changes w
 
 ## Absent
 
-- A configured database on this machine: `DATABASE_URL` is not set, so `/api/projects` answers 503 until it is.
 - Render jobs, progress reporting to the client, and a cancel control (M6).
-- Tests: no browser tests, and no test run against a real PostgreSQL server. The backend has 441 unit tests (database tests use an embedded PostgreSQL) and 70 integration tests (real FFmpeg, real HTTP, generated fixtures). The frontend has 20 unit tests for the Composition adapter.
+- Tests: no automated browser tests. The backend has 442 unit tests (database tests use an embedded PostgreSQL; with `TEST_DATABASE_URL` exported, the 33 persistence tests also run against a real server, which the tests do not pick up from `.env`) and 73 integration tests (real FFmpeg, real HTTP, generated fixtures). The frontend has 20 unit tests for the Composition adapter.
 - Runtime validation in product code: the kernel schemas exist, but no request, saved project, or edit passes through them yet.
 - Backend TypeScript source (toolchain only so far), `@types/node`, backend linting, CI, pre-commit hooks, Prettier, `.editorconfig`.
 - Configuration beyond `DATABASE_URL` (the port is hardcoded `3001`), structured logging.
@@ -80,6 +79,9 @@ This document records what genuinely exists. Update it whenever a task changes w
 | `npm run test:integration` (backend, 2026-11-17) | Pass, 73 tests |
 | `npm test` (frontend, 2026-11-17) | Pass, 20 tests |
 | `npm run build` (frontend, 2026-11-17) | Pass |
+| `npm run typecheck` (backend, 2026-12-09) | Pass, 0 errors |
+| `npm run test:all` (backend, 2026-12-09) | Pass, 442 unit and 73 integration tests |
+| `npm test -- persistence` with `TEST_DATABASE_URL` (backend, 2026-12-09) | Pass, 67 tests (34 embedded, 33 on the PostgreSQL server) |
 
 ## Known Defects
 

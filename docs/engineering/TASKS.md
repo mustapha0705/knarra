@@ -20,10 +20,10 @@ Statuses: `ready | in-progress | blocked | review | done | planned`.
 | KNAR-106 | done | M1 | Schema version and migration boundary | KNAR-102 |
 | KNAR-201 | done | M2 | Deterministic render compiler | M1 |
 | KNAR-301 | done | M3 | FFmpeg executor and media probe | KNAR-201 |
-| KNAR-302 | review | M3 | Project-driven synchronous Export integration (frontend checkpoint) | KNAR-201, KNAR-301 |
-| KNAR-401 | review | M4 | Project persistence and versions | M1 |
+| KNAR-302 | done | M3 | Project-driven synchronous Export integration (frontend checkpoint) | KNAR-201, KNAR-301 |
+| KNAR-401 | done | M4 | Project persistence and versions | M1 |
 | KNAR-402 | planned | M4 | Project save and reopen integration (frontend checkpoint) | KNAR-401, KNAR-302 |
-| KNAR-501 | review | M5 | Asset ingestion and proxies | KNAR-301, KNAR-401 |
+| KNAR-501 | done | M5 | Asset ingestion and proxies | KNAR-301, KNAR-401 |
 | KNAR-502 | planned | M5 | Asset ingestion and proxy integration (frontend checkpoint) | KNAR-501, KNAR-402 |
 | KNAR-601 | planned | M6 | Asynchronous render jobs | KNAR-301, KNAR-401 |
 | KNAR-602 | planned | M6 | Asynchronous Export experience (frontend checkpoint) | KNAR-601, KNAR-502 |
@@ -399,7 +399,7 @@ Continues on branch `feat/render-compiler`. Code lives in `backend/src/media/`.
 
 ### KNAR-302 — Project-driven synchronous Export integration
 
-- Status: review
+- Status: done
 - Milestone: M3 (frontend integration checkpoint)
 - Depends on: KNAR-201, KNAR-301
 - Owner/session: lead
@@ -430,7 +430,9 @@ Continues on branch `feat/render-compiler`. Code lives in `backend/src/media/`.
   - Deviations from the headline: media is sent as one upload request per file before the render request, not inside a single request, so no multipart library was needed; `/api/demo-render` and `ffmpeg-practice/render.js` are left in place, unused by the frontend, until Mustapha confirms the new Export.
   - `npm run dev` now runs the server through `tsx`. A dev server that was already running must be restarted once.
   - Not done, by design: no persistence, jobs, progress UI, or cancel button; open CORS is unchanged (M6).
-  - Manual browser test: NOT performed. Checklist for Mustapha: (1) restart `npm run dev` in `backend/` and start the frontend; (2) import an image, a video, and an audio file; (3) add each to the timeline; (4) click Export and confirm an MP4 named after the project downloads and plays in the timeline order with the music; (5) drag a clip to reorder, export again, and confirm the order changed; (6) with an empty timeline, click Export and confirm the toast asks for a clip; (7) stop the backend, click Export, and confirm the failure toast.
+  - Manual browser test (2026-12-09): performed by Mustapha, who reported that it passes. Checklist used: (1) restart `npm run dev` in `backend/` and start the frontend; (2) import an image, a video, and an audio file; (3) add each to the timeline; (4) click Export and confirm an MP4 named after the project downloads and plays in the timeline order with the music; (5) drag a clip to reorder, export again, and confirm the order changed; (6) with an empty timeline, click Export and confirm the toast asks for a clip; (7) stop the backend, click Export, and confirm the failure toast.
+  - Status changed to `done` on 2026-12-09 after Mustapha's confirmation, at commit `6460e2e`, which includes the post-review render fixes. Backend checks rerun on 2026-12-09: `npm run typecheck` exit 0; `npm test` 15 files, 442 tests passed; `npm run test:integration` 3 files, 73 tests passed.
+  - Follow-up, not in this task: `/api/demo-render` and `ffmpeg-practice/render.js` are still in place and unused by the frontend; removing them needs its own approved task.
 
 ---
 
@@ -440,7 +442,7 @@ Branch `feat/project-persistence`, stacked on `feat/render-compiler`. Code lives
 
 ### KNAR-401 — Project persistence and versions
 
-- Status: review
+- Status: done
 - Milestone: M4
 - Depends on: M1
 - Owner/session: lead
@@ -476,6 +478,9 @@ Branch `feat/project-persistence`, stacked on `feat/render-compiler`. Code lives
   - Not done, by design: no authentication or ownership; `assets` rows are client-reported and unverified until M5; `render_jobs` has no behavior until M6.
   - Frontend checks omitted: no frontend file changed and the frontend does not call these routes yet (KNAR-402).
   - Manual steps for Mustapha: (1) create a database, for example `createdb -U postgres knarra`; (2) copy `backend/.env.example` to `backend/.env` and set `DATABASE_URL`; (3) `npm run migrate` and confirm it reports `0001_initial.sql`; (4) set `TEST_DATABASE_URL` to an empty scratch database and run `npm test -- persistence`.
+  - Manual verification (2026-12-09): Mustapha created the `knarra` database, set `DATABASE_URL` and `TEST_DATABASE_URL` in `backend/.env`, and ran `npm run migrate`, which reported `Applied: 0001_initial.sql, 0002_asset_ingestion.sql`. He reported that it passes.
+  - Real-server test run (2026-12-09, by the agent, with `TEST_DATABASE_URL` exported from `backend/.env`; the tests do not read `.env` themselves, so a plain `npm test -- persistence` runs only the embedded engine): the first run had 66 of 67 tests passing. "Rolls a failed migration back completely" failed on the server because tables `a` and `b` from the previous test were still there. The rollback itself worked (`half_done` was gone). The shared `RESET` dropped only the schema's own tables, and the embedded engine hid this by starting every test with a fresh database.
+  - Fix (test only, `backend/src/persistence/persistence.test.ts`): `RESET` also drops the scratch tables `a`, `b`, `half_done`, and `future`; each migration test now closes its own `pg` pool (`afterEach`), where before only the last pool was closed. Result: 67 tests passed (34 embedded, 33 on the PostgreSQL server); `npm run typecheck` exit 0; `npm run test:all` 442 unit and 73 integration tests passed.
 
 ---
 
@@ -485,7 +490,7 @@ Branch `feat/media-ingestion`, stacked on `feat/project-persistence`.
 
 ### KNAR-501 — Asset ingestion and proxies
 
-- Status: review
+- Status: done
 - Milestone: M5
 - Depends on: KNAR-301, KNAR-401
 - Owner/session: lead
@@ -515,6 +520,7 @@ Branch `feat/media-ingestion`, stacked on `feat/project-persistence`.
   - No new dependencies.
   - Frontend checks omitted: no frontend file changed (KNAR-502 connects the editor).
   - Manual steps for Mustapha: with `DATABASE_URL` set, upload a file with `curl -X POST -H "X-File-Name: test.mp4" --data-binary @some.mp4 http://localhost:3001/api/projects/<id>/assets`, then fetch `/assets/<assetId>/thumbnail` and `/proxy`, and confirm `backend/storage/` holds the original, thumbnail, and proxy.
+  - Manual verification (2026-12-09, performed by the agent at Mustapha's request, with the dev server connected to the real PostgreSQL database): created a project, uploaded `ffmpeg-practice/vid.mp4` (read only) with the header `X-File-Name: ../../evil name.mp4`. Response: `kind: video`, 1280x720, audio, `durationMs: 229005`, and a SHA-256 equal to the source file's. The name appeared only as display text; files were stored as `storage/originals/<assetId>/original`, `storage/derived/<assetId>/thumbnail.jpg`, and `storage/derived/<assetId>/proxy.mp4`; no file named after the upload existed. Both derivatives went from `pending` to `ready`; the thumbnail probes as 480x270 MJPEG and the proxy as H.264 960x540 with AAC, 229.0 s. The stored original's SHA-256 still equals the source. `/original` answers 404. Deleting the project answered 204 and left `storage/` empty. Mustapha approved marking the task done.
 
 ---
 

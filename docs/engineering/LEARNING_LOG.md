@@ -317,7 +317,7 @@ At the end of each milestone, explain the data flow on paper or in your own word
    - Look in the system temp folder under `knarra-exports`: it should be empty when no export is running.
 
 6. **What did I personally inspect, change, or test?**
-   Nothing yet. This task was implemented overnight under my delegation; my browser test is still to do, so the task is in review.
+   On 2026-12-09 I ran the manual browser test checklist from the task entry and reported that it passed. Before that, the task was implemented overnight under my delegation.
 
 ---
 
@@ -342,7 +342,7 @@ At the end of each milestone, explain the data flow on paper or in your own word
    - `npm test -- persistence` runs the repository tests with no server needed.
 
 6. **What did I personally inspect, change, or test?**
-   Nothing yet. This task was implemented overnight under my delegation. I still need to connect it to my PostgreSQL server, so it is in review.
+   On 2026-12-09 I set up the `knarra` database, copied `backend/.env.example` to `backend/.env`, ran `npm run migrate` (it applied `0001` and `0002`), and ran `npm test -- persistence`. That run used only the embedded engine, because the tests do not read `.env`. Claude then ran the suite with `TEST_DATABASE_URL` exported. One test failed on the real server because tables left by the previous test were not cleaned up; the embedded engine had hidden this. Claude fixed the test cleanup, and all 67 tests passed. Lesson: a test environment that is too clean can hide a problem.
 
 ---
 
@@ -367,4 +367,4 @@ At the end of each milestone, explain the data flow on paper or in your own word
    - A derivative with `status = 'failed'` has a short `error_code`; the full FFmpeg output is in the backend's terminal.
 
 6. **What did I personally inspect, change, or test?**
-   Nothing yet. This task was implemented overnight under my delegation and is in review.
+   I could not run the `curl` upload myself, so on 2026-12-09 I asked Claude to do it against my database. Claude uploaded a video under the hostile name `../../evil name.mp4`. The name stayed display text, the hash matched, the thumbnail and proxy were generated, there was no route for the original, and deleting the project emptied `storage/`. I confirmed the task as done on that evidence.
